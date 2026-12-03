@@ -17,6 +17,7 @@ acts = [
   "glab api with POST, PUT, PATCH or DELETE, and a GraphQL mutation",
 ]
 reads = ["glab mr view", "glab mr list", "glab ci view", "glab ci list", "glab issue view", "glab issue list"]
+fits = [{ remote = "gitlab" }, ".gitlab-ci.yml"]
 
 [[settings]]
 key = "GITLAB_REPO"
