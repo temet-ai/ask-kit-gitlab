@@ -2,12 +2,13 @@ export const meta = {
   purpose:
     "What a merge request changes: the files with added and deleted line counts, and for one path the diff itself. Version changes in dependency files (package.json, requirements, pyproject, Cargo.toml, go.mod, pom.xml, Gradle files, Dockerfiles, CI images) are listed with the old and new version and whether the version went down.",
   params: {
-    mr: "merge request number (required)",
+    project: "group/project, a GitLab URL, or the name of a project checked out under this folder; optional (default: this folder's project)",
+    mr: "merge request number or URL (required)",
     path: "a file path (or a part of one) whose diff to include, optional",
     max: "most diff characters returned for `path`, default 20000",
   },
   returns:
-    "{mr:{iid, title, state, source, target, url}, fileCount, added, deleted, files:[{path, oldPath, change, added, deleted, collapsed}], bumps:[{file, name, from, to, direction}], downgrades:[bump], lockfiles:[path], patch?:[{path, diff}], note}",
+    "{project, mr:{iid, title, state, source, target, url}, fileCount, added, deleted, files:[{path, oldPath, change, added, deleted, collapsed}], bumps:[{file, name, from, to, direction}], downgrades:[bump], lockfiles:[path], patch?:[{path, diff}], note}",
   example: 'await scripts.run("mr-changes", { mr: 12 })',
 };
 
@@ -82,8 +83,11 @@ const count = (diff) => {
   return { added: a, deleted: d };
 };
 
-export default async function ({ glab }, { mr, path, max = 20000 } = {}) {
+export default async function ({ glab }, { project, mr, path, max = 20000 } = {}) {
   if (!mr) throw new Error("mr-changes needs `mr`");
+  const target = glab.target({ project, mr });
+  glab = target.glab;
+  mr = target.mr;
   const m = await glab.api(`projects/:id/merge_requests/${mr}`);
   const diffs = await glab.api(`projects/:id/merge_requests/${mr}/diffs`, { fields: { per_page: 100 }, paginate: true, maxPages: 8 });
   const files = diffs.map((f) => {
@@ -92,6 +96,7 @@ export default async function ({ glab }, { mr, path, max = 20000 } = {}) {
   });
   const bumps = diffs.filter((f) => DEP_FILE.test(f.new_path) && f.diff).flatMap((f) => bumpsOf(f.new_path, f.diff));
   const out = {
+    project: glab.repo,
     mr: { iid: m.iid, title: m.title, state: m.state, source: m.source_branch, target: m.target_branch, url: m.web_url },
     fileCount: files.length,
     added: files.reduce((n, f) => n + f.added, 0),

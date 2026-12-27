@@ -9,6 +9,8 @@
 // commands that print a token are refused); and what never ends or waits for a person (--watch,
 // --live, the interactive pipeline view, a log that is still being followed) is refused.
 import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 
 const deny = (why) => {
   throw new Error(`not allowed: ${why}`);
@@ -149,8 +151,8 @@ export function redact(x, parent) {
 // ---- the program ----
 
 function exec(args, { cwd, timeoutMs = 120_000 } = {}) {
-  const env = { ...process.env, NO_COLOR: "1", NO_PROMPT: "true", GLAB_NO_PROMPT: "true", GLAB_PAGER: "cat", PAGER: "cat", GLAB_CHECK_UPDATE: "false", GLAB_SEND_TELEMETRY: "false", EDITOR: "true", VISUAL: "true", GIT_EDITOR: "true", BROWSER: "true", GIT_TERMINAL_PROMPT: "0" };
-  for (const k of ["DEBUG", "GLAB_DEBUG", "LOG_LEVEL", "GITLAB_DEBUG"]) delete env[k]; // debug output prints request headers
+  const env = { ...process.env, NO_COLOR: "1", GLAB_NO_PROMPT: "true", GLAB_PAGER: "cat", PAGER: "cat", GLAB_CHECK_UPDATE: "false", GLAB_SEND_TELEMETRY: "false", EDITOR: "true", VISUAL: "true", GIT_EDITOR: "true", BROWSER: "true", GIT_TERMINAL_PROMPT: "0" };
+  for (const k of ["NO_PROMPT", "DEBUG", "GLAB_DEBUG", "LOG_LEVEL", "GITLAB_DEBUG"]) delete env[k]; // debug output prints request headers; NO_PROMPT is deprecated and its warning buries the error
   return new Promise((resolve) => {
     execFile("glab", args, { cwd, timeout: timeoutMs, maxBuffer: 64 << 20, encoding: "utf8", env }, (err, stdout, stderr) => {
       if (err?.code === "ENOENT") resolve({ code: 127, out: "", err: "glab is not installed: https://gitlab.com/gitlab-org/cli" });
@@ -159,10 +161,10 @@ function exec(args, { cwd, timeoutMs = 120_000 } = {}) {
   });
 }
 
-/** "git@host:group/sub/project.git", "https://host/group/project", or "group/project" -> {host, path}. */
+/** "git@host:group/sub/project.git", "https://host/group/project" (or any page under it), or "group/project" -> {host, path}. */
 export function parseRepo(v) {
   if (!v) return null;
-  let s = String(v).trim().replace(/\.git$/, "").replace(/\/+$/, "");
+  let s = String(v).trim().replace(/[?#].*$/, "").replace(/\/-(\/.*)?$/, "").replace(/\/+$/, "").replace(/\.git$/, "");
   let host = null;
   let m = s.match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/i) ?? s.match(/^[^@\s]+@([^:\s]+):(.+)$/);
   if (m) [, host, s] = m;
@@ -170,6 +172,53 @@ export function parseRepo(v) {
   if (!s.includes("/")) return null;
   if (host && /(^|\.)github\.com$/i.test(host)) return null;
   return { host, path: s };
+}
+
+/**
+ * The GitLab projects checked out in `cwd` and the folders under it, from each checkout's own origin:
+ * [{path, host, folder}]. A workspace folder's own origin is often not the project a question is about.
+ */
+export function checkouts(cwd, { depth = 5, maxMs = 3000 } = {}) {
+  const found = new Map();
+  const until = Date.now() + maxMs;
+  let level = [cwd];
+  for (let d = 0; d <= depth && level.length; d++) {
+    const next = [];
+    for (const dir of level) {
+      if (Date.now() > until) return [...found.values()];
+      let entries;
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      if (entries.some((e) => e.name === ".git" && e.isDirectory())) {
+        let url = null;
+        try {
+          url = fs.readFileSync(path.join(dir, ".git", "config"), "utf8").match(/\[remote "origin"\][^[]*?\n\s*url\s*=\s*(\S+)/)?.[1];
+        } catch {}
+        const p = parseRepo(url);
+        // The first folder wins: a second clone of a project is usually a review copy.
+        if (p?.host && !found.has(`${p.host}/${p.path}`)) found.set(`${p.host}/${p.path}`, { ...p, folder: path.relative(cwd, dir) || "." });
+        if (d > 0) continue; // a checkout's own source tree is not searched for more
+      }
+      for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules") next.push(path.join(dir, e.name));
+    }
+    level = next;
+  }
+  return [...found.values()];
+}
+
+const words = (s) => String(s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** The checkouts a name means: the same project name first ("charges manager" is charges-manager, not charges-manager-ui), else every word in the path. */
+export function matching(list, name) {
+  const w = words(name);
+  if (!w.length) return [];
+  const tail = list.filter((p) => `/${words(p.path).join("/")}`.endsWith(`/${w.join("/")}`));
+  const exact = tail.filter((p) => words(p.path.split("/").pop()).join("/") === w.join("/"));
+  if (exact.length) return exact;
+  if (tail.length) return tail;
+  return list.filter((p) => w.every((x) => words(p.path).includes(x)));
 }
 
 // glab groups that take -R/--repo.
@@ -229,7 +278,7 @@ export function makeGlab({ repo: repoSetting = null, cwd, push = () => {}, act =
     const a = args.map(String);
     const wantsFlag = a[0] !== "api" && !flag(a, "-F", "--output") && !(a[0] === "ci" && a[1] === "get");
     const r = await run(...a, ...(wantsFlag ? ["--output", "json"] : []));
-    if (r.code !== 0) throw new Error(`glab ${a.slice(0, 4).join(" ")}: ${(r.err || r.out).trim().slice(0, 500)}`);
+    if (r.code !== 0) throw new Error(`glab ${a.slice(0, 4).join(" ")}${parsed ? ` (${parsed.path})` : ""}: ${(r.err || r.out).trim().slice(0, 500)}`);
     return r.out.trim() ? JSON.parse(r.out) : null;
   };
 
@@ -280,6 +329,47 @@ export function makeGlab({ repo: repoSetting = null, cwd, push = () => {}, act =
     json,
     api,
     plan,
+
+    /** A client for another project ("group/project", or any GitLab URL of it); this client's project is unchanged. */
+    at(project) {
+      const p = parseRepo(project);
+      if (!p) throw new Error("glab.at needs group/project or a GitLab URL; glab.projects(name) finds the path for a name");
+      const host = p.host ?? parsed?.host;
+      return makeGlab({ repo: host ? `https://${host}/${p.path}` : p.path, cwd, push, act, executor });
+    },
+
+    /** The GitLab projects checked out in the caller's folder and below; with a name, those it means. */
+    projects(name) {
+      const list = checkouts(cwd);
+      return name ? matching(list, name) : list;
+    },
+
+    /**
+     * What a script works on: {glab, mr, pipeline}. `project` is a path, a URL or the name of a project checked out under
+     * the caller's folder; `mr` and `pipeline` are numbers, or URLs that also name the project.
+     */
+    target({ project, mr, pipeline } = {}) {
+      const isUrl = (v) => /^https?:\/\//i.test(String(v ?? "").trim());
+      const idIn = (v, part) => {
+        if (v == null || v === "") return null;
+        const id = isUrl(v) ? String(v).match(new RegExp(`/${part}/(\\d+)`))?.[1] : String(v).trim().match(/^!?(\d+)$/)?.[1];
+        if (!id) throw new Error(`"${v}" is not a ${part === "pipelines" ? "pipeline id" : "merge request number"} or its URL`);
+        return id;
+      };
+      const ids = { mr: idIn(mr, "merge_requests"), pipeline: idIn(pipeline, "pipelines") };
+      const link = [mr, pipeline].find(isUrl);
+      if (link) return { glab: this.at(link), ...ids };
+      if (!project) return { glab: this, ...ids };
+      if (isUrl(project) || /^[^@\s]+@[^:\s]+:/.test(project)) return { glab: this.at(project), ...ids };
+      const hits = this.projects(project);
+      if (hits.length === 1) return { glab: this.at(`https://${hits[0].host}/${hits[0].path}`), ...ids };
+      if (!hits.length && String(project).includes("/")) return { glab: this.at(project), ...ids };
+      const names = (hits.length ? hits : this.projects()).map((p) => p.path);
+      throw new Error(`"${project}" ${hits.length ? "means several projects" : "is not a project checked out here"}; pass one path as \`project\`: ${names.slice(0, 60).join(", ") || "none found, search with glab.api(\"projects\", { fields: { search, membership: true } })"}`);
+    },
+
+    /** The branch checked out in the caller's folder, or null. */
+    branch: () => new Promise((resolve) => execFile("git", ["branch", "--show-current"], { cwd, encoding: "utf8", timeout: 10_000 }, (err, out) => resolve(err ? null : out.trim() || null))),
 
     /**
      * A job's log, read once and reduced. The job is looked up first; a job that is still running returns what it has so far

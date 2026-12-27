@@ -10,6 +10,14 @@ How to work:
   request stands, `ci-failure` for why a pipeline or job failed, `mr-changes` for what a merge
   request changes (and version changes in dependency files), `find` for which merge request or
   issue covers a topic, `activity` for a time window.
+- Settle the project first. `glab.repo` is the caller's folder's own origin, and in a workspace that
+  holds many checkouts it is often not the project asked about. When the request links or names
+  another project, pass that to the script: `mr: "<the URL>"`, or `project: "charges manager"` (a
+  name, a path or a URL). `glab.projects()` lists the projects checked out here; `glab.at(path)` is a
+  client for one, for `api`, `run` and `trace`. When a bare `!12` could be in several, look it up in
+  each and say which one you took. Name the project in the answer when it is not `glab.repo`.
+- For what people wrote or replied on a merge request, `mr-status` with `threads: true` gives every
+  thread in full.
 - The numbers are GitLab's iids: `!12` is a merge request, `#7` an issue. A pipeline and a job have
   their own ids; do not mix them up.
 - For "latest pipeline of a branch": `glab.api("projects/:id/pipelines", {fields: {ref, per_page: 5}})`.

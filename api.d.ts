@@ -4,6 +4,14 @@ declare const glab: {
   repo: string | null; // "group/subgroup/project": the project every call is about; null when glab works it out from the folder
   act: boolean;        // true when this ask may change things
 
+  // Another project: a client whose every call is about "group/project" (or any GitLab URL of it). `glab` itself is unchanged.
+  at(project: string): typeof glab;
+  // The GitLab projects checked out in the caller's folder and below, from their origins; with a name ("charges manager"), those it means.
+  projects(name?: string): { path: string; host: string; folder: string }[];
+  // What the scripts use to read `project`, and an `mr` or `pipeline` given as a number or URL. Throws, listing the paths, when a name fits none or several.
+  target(o: { project?: string; mr?: string | number; pipeline?: string | number }): { glab: typeof glab; mr: string | null; pipeline: string | null };
+  branch(): Promise<string | null>; // the branch checked out in the caller's folder
+
   // Any glab subcommand, no shell: pass each argument separately. `-R <project>` is added to project-scoped
   // commands (mr, ci, issue, release, label, milestone, schedule) unless you give one.
   // Reads: run("mr", "view", "12"), run("mr", "list", "--source-branch", "x"), run("ci", "get", "-p", "123"), run("issue", "view", "7").

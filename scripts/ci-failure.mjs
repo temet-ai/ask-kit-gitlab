@@ -2,22 +2,26 @@ export const meta = {
   purpose:
     "Why a pipeline failed: finds the pipeline for a merge request, a branch or a pipeline id, lists its failed jobs with stage and failure reason, and reduces each failed job's log to the failing lines and its last lines. Failed downstream (child) pipelines are listed. With `history`, the same jobs on the last pipelines of the default branch are compared, to tell a flaky job from a broken one.",
   params: {
-    mr: "merge request number, optional (its latest pipeline)",
+    project: "group/project, a GitLab URL, or the name of a project checked out under this folder; optional (default: this folder's project)",
+    mr: "merge request number or URL, optional (its latest pipeline)",
     branch: "branch name, optional (latest failed pipeline on it)",
-    pipeline: "pipeline id, optional",
+    pipeline: "pipeline id or URL, optional",
     lines: "error lines kept per job, default 20",
     history: "how many recent pipelines of the default branch to check each failed job against, default 0 (none)",
     jobs: "most failed jobs whose log is read, default 6",
   },
   returns:
-    "{pipeline:{id, status, ref, sha, source, url, created}, failedJobs:[{id, name, stage, reason, allowFailure, url, runner, errors:[line], tail:[line], lines, history?:[{pipeline, status}]}], skippedLogs, downstream:[{pipeline, status, project, url}], defaultBranch, note}",
+    "{project, pipeline:{id, status, ref, sha, source, url, created}, failedJobs:[{id, name, stage, reason, allowFailure, url, runner, errors:[line], tail:[line], lines, history?:[{pipeline, status}]}], skippedLogs, downstream:[{pipeline, status, project, url}], defaultBranch, note}",
   example: 'await scripts.run("ci-failure", { mr: 12, history: 5 })',
 };
 
 const BAD = new Set(["failed"]);
 
-export default async function ({ glab }, { mr, branch, pipeline, lines = 20, history = 0, jobs: maxJobs = 6 } = {}) {
-  let id = pipeline ? String(pipeline) : null;
+export default async function ({ glab }, { project, mr, branch, pipeline, lines = 20, history = 0, jobs: maxJobs = 6 } = {}) {
+  const target = glab.target({ project, mr, pipeline });
+  glab = target.glab;
+  mr = target.mr;
+  let id = target.pipeline;
   let note = null;
   if (!id && mr) {
     const m = await glab.api(`projects/:id/merge_requests/${mr}`);
@@ -69,6 +73,7 @@ export default async function ({ glab }, { mr, branch, pipeline, lines = 20, his
     return row;
   }));
   return {
+    project: glab.repo,
     pipeline: { id: p.id, status: p.status, ref: p.ref, sha: p.sha?.slice(0, 10), source: p.source, url: p.web_url, created: p.created_at },
     failedJobs,
     skippedLogs: Math.max(0, failed.length - maxJobs),

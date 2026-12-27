@@ -2,18 +2,20 @@ export const meta = {
   purpose:
     "Which merge requests and issues are about something: GitLab search over titles and descriptions in the project, open and closed, newest first, with the line that matched.",
   params: {
+    project: "group/project, a GitLab URL, or the name of a project checked out under this folder; optional (default: this folder's project)",
     query: "a few distinctive words, e.g. 'rate limit'",
     kind: "'mr', 'issue' or both (default)",
     state: "'opened', 'closed', 'merged' (merge requests only) or all (default)",
     author: "a username, optional",
     max: "results per kind, default 15",
   },
-  returns: "{query, items:[{kind, iid, title, state, author, updated, url, labels, source?, match}], counts:{mr, issue}}",
+  returns: "{project, query, items:[{kind, iid, title, state, author, updated, url, labels, source?, match}], counts:{mr, issue}}",
   example: 'await scripts.run("find", { query: "rate limit" })',
 };
 
-export default async function ({ glab }, { query, kind, state, author, max = 15 } = {}) {
+export default async function ({ glab }, { project, query, kind, state, author, max = 15 } = {}) {
   if (!query) throw new Error("find needs `query`");
+  glab = glab.target({ project }).glab;
   const words = String(query).toLowerCase().split(/\s+/).filter((w) => w.length > 2);
   const matchOf = (body) => {
     const line = String(body ?? "").split("\n").find((l) => words.some((w) => l.toLowerCase().includes(w)));
@@ -37,5 +39,5 @@ export default async function ({ glab }, { query, kind, state, author, max = 15 
     match: matchOf(x.description) ?? (words.some((w) => String(x.title).toLowerCase().includes(w)) ? "(in the title)" : null),
   });
   const items = [...mrs.slice(0, max).map(row("mr")), ...issues.slice(0, max).map(row("issue"))].sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
-  return { query, items, counts: { mr: mrs.length, issue: issues.length } };
+  return { project: glab.repo, query, items, counts: { mr: mrs.length, issue: issues.length } };
 }

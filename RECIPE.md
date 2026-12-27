@@ -2,7 +2,7 @@
 
 ## What it answers
 
-GitLab state for one project: merge requests, pipelines and jobs, issues, releases. Where a merge
+GitLab state, for the folder's project or another one named or linked: merge requests, pipelines and jobs, issues, releases. Where a merge
 request stands, why a job failed, what a merge request changes, which merge request or issue
 covers a topic, what happened in a time window. It changes things when asked: comment, approve,
 merge, retry, cancel, create, close, label, resolve a thread.
@@ -18,7 +18,9 @@ merge, retry, cancel, create, close, label, resolve a thread.
   `glab api`. `-R <project>` is added to project-scoped subcommands and `:id` in an endpoint
   becomes the project's encoded path.
 - The project comes from `GITLAB_REPO`, else the `origin` remote of the caller's folder
-  (`git remote get-url origin`).
+  (`git remote get-url origin`). A request about another project uses a client for that one: from a
+  URL, a path, or a name matched against the `origin` in `.git/config` of the checkouts under the
+  caller's folder (five levels deep).
 - A call is classified as reading (a list of subcommands, `glab api` with GET, a GraphQL query) or
   changing; changing needs `act`. `acts` in `ask-kit.toml` is written as prose because the host
   matches a command phrase anywhere in a call's arguments, and `glab api` reads and writes the same
@@ -35,7 +37,8 @@ Write `ask-kit.toml` with one `module` source named `glab`, a `GITLAB_REPO` sett
 `api(endpoint, {method, fields, paginate})` (GET fields go in the query string; pages are fetched
 one by one), `trace(jobId, {grep, tail, errors})` (the job's log read once, with ANSI codes and
 section markers removed, reduced to error lines and a tail) and `plan(args)` (the argument list
-without running it, for tests). The executor is injectable. Describe it exactly in `api.d.ts`.
+without running it, for tests), `at(project)` (a client for another project), `projects(name)` (the
+checkouts under the folder) and `target({project, mr, pipeline})`, which every script calls first. The executor is injectable. Describe it exactly in `api.d.ts`.
 
 Scripts: `mr-status` (merge request JSON, pipeline jobs, approvals and approval rules, discussions
 with unresolved ones), `ci-failure` (pipeline for a merge request, branch or id; failed jobs, log
@@ -45,6 +48,10 @@ issues), `activity` (merged, opened, closed, releases, pipelines in N days).
 
 Skills in `skills/`: review-merge-request, green-pipeline, open-merge-request. Roles in `roles/`:
 reviewer, pipeline-fixer.
+
+## Test
+
+`node test/projects.mjs`: offline, with the executor replaced.
 
 ## Bench
 

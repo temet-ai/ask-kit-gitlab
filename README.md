@@ -30,7 +30,8 @@ ask-kit kit install temet-ai/ask-kit-gitlab --yes  # installs and enables it
 ```
 
 Restart your agents so `ask` lists `gitlab`. The kit answers about the project your agent works
-in, taken from the `origin` remote.
+in, taken from the `origin` remote, or about another one you link, or name when it is checked out
+under that folder ("the open threads on !12 in charges manager").
 
 ## Settings
 
@@ -44,11 +45,12 @@ Set it in the environment or in ask-kit's config as `domains.gitlab.settings.GIT
 
 | | |
 |---|---|
-| Scripts | `mr-status` (state, merge commit, conflicts, pipeline with each job, approvals given and needed, unresolved threads), `ci-failure` (failed jobs of a pipeline, merge request or branch, each with the failing log lines and failure reason; optionally the same jobs on the default branch's last pipelines), `mr-changes` (files with line counts, the diff of a path, dependency version changes with downgrades called out), `find` (merge requests and issues about a topic), `activity` (merged, opened, closed, releases and pipeline results in N days) |
+| Scripts | `mr-status` (state, merge commit, conflicts, pipeline with each job, approvals given and needed, unresolved threads, or every thread in full), `ci-failure` (failed jobs of a pipeline, merge request or branch, each with the failing log lines and failure reason; optionally the same jobs on the default branch's last pipelines), `mr-changes` (files with line counts, the diff of a path, dependency version changes with downgrades called out), `find` (merge requests and issues about a topic), `activity` (merged, opened, closed, releases and pipeline results in N days) |
 | Skills | `review-merge-request`, `green-pipeline`, `open-merge-request`: playbooks the investigator loads when the job calls for one |
 | Roles | `reviewer` for a merge request review, `pipeline-fixer` for a red pipeline |
 
-Each script also runs with no model: `ask-kit run gitlab mr-status mr=12`, or
+Each script takes `project`, and a URL where it takes a number. Each also runs with no model:
+`ask-kit run gitlab mr-status mr=12`, or
 `ask(do: "gitlab.mr-status")` from an agent.
 
 ## What it can change
